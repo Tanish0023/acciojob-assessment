@@ -1,0 +1,287 @@
+import {
+  RecordBallSchema,
+  type ExtrasType,
+  type RecordBallInput,
+  type ScorecardSummary,
+  type WsBallEvent,
+} from '@krikbuzz/shared';
+import { prisma } from '../lib/prisma';
+import { NotFoundError } from '../lib/errors';
+import { publishMatchEvent } from '../lib/redis';
+
+export interface ComputedDelivery {
+  runs: number;
+  extras: number;
+  extrasType: ExtrasType;
+  totalRuns: number;
+  isLegal: boolean;
+  isWicket: boolean;
+  wicketType: string | null;
+  dismissedPlayer: string | null;
+}
+
+/**
+ * Pure cricket scoring rule engine for a single delivery.
+ * - Wides & No-balls are illegal deliveries (do not increment legal ball count).
+ * - Byes & Leg-byes are legal deliveries; runs go to extras, not batsman runs.
+ * - Total runs = batsman runs + applicable extras.
+ */
+export function computeDeliveryOutcome(rawInput: RecordBallInput): ComputedDelivery {
+  const input = RecordBallSchema.parse(rawInput);
+
+  let runs = input.runs;
+  let extras = input.extras;
+  let isLegal = true;
+
+  switch (input.extrasType) {
+    case 'WIDE':
+      isLegal = false;
+      runs = 0; // Batsman cannot score off a wide
+      extras = Math.max(1, extras);
+      break;
+    case 'NO_BALL':
+      isLegal = false;
+      // 1 penalty run for no-ball plus any additional runs/byes
+      extras = Math.max(1, extras);
+      break;
+    case 'BYE':
+    case 'LEG_BYE':
+      isLegal = true;
+      runs = 0;
+      extras = Math.max(1, extras);
+      break;
+    case 'PENALTY':
+      isLegal = true;
+      extras = Math.max(1, extras);
+      break;
+    case 'NONE':
+    default:
+      isLegal = true;
+      extras = 0;
+      break;
+  }
+
+  const totalRuns = runs + extras;
+  const isWicket = input.isWicket;
+  const wicketType = isWicket && input.wicketType !== 'NONE' ? input.wicketType : null;
+  const dismissedPlayer = isWicket ? (input.dismissedPlayer ?? input.batsman) : null;
+
+  return {
+    runs,
+    extras,
+    extrasType: input.extrasType,
+    totalRuns,
+    isLegal,
+    isWicket,
+    wicketType,
+    dismissedPlayer,
+  };
+}
+
+/**
+ * Formats legal ball count into standard cricket overs notation (e.g. 106 -> "17.4").
+ */
+export function formatOvers(legalBalls: number): string {
+  const completedOvers = Math.floor(legalBalls / 6);
+  const ballsInCurrentOver = legalBalls % 6;
+  return `${completedOvers}.${ballsInCurrentOver}`;
+}
+
+/**
+ * Calculates current run rate using legal balls only: (totalRuns / legalBalls) * 6.
+ */
+export function calculateRunRate(totalRuns: number, legalBalls: number): number {
+  if (legalBalls <= 0) {
+    return 0;
+  }
+  return Number(((totalRuns / legalBalls) * 6).toFixed(2));
+}
+
+export interface ScorecardBallInput {
+  totalRuns: number;
+  isLegal: boolean;
+  isWicket: boolean;
+}
+
+export function computeScorecardFromBalls(
+  params: {
+    matchId: string;
+    inningsNumber: number;
+    battingTeam: string;
+    bowlingTeam: string;
+  },
+  balls: ScorecardBallInput[],
+): ScorecardSummary {
+  let totalRuns = 0;
+  let wickets = 0;
+  let legalBalls = 0;
+
+  for (const ball of balls) {
+    totalRuns += ball.totalRuns;
+    if (ball.isWicket) {
+      wickets += 1;
+    }
+    if (ball.isLegal) {
+      legalBalls += 1;
+    }
+  }
+
+  return {
+    matchId: params.matchId,
+    innings: params.inningsNumber,
+    battingTeam: params.battingTeam,
+    bowlingTeam: params.bowlingTeam,
+    totalRuns,
+    wickets,
+    legalBalls,
+    overs: formatOvers(legalBalls),
+    runRate: calculateRunRate(totalRuns, legalBalls),
+  };
+}
+
+export interface RecordedBallResult {
+  event: WsBallEvent;
+  scorecard: ScorecardSummary;
+}
+
+/**
+ * Persists an immutable Ball record inside a PostgreSQL transaction using row-level
+ * locking on the Match row to guarantee monotonic, duplicate-free `seq` numbers
+ * under concurrent writes and across server restarts.
+ *
+ * Publishes the WebSocket event only after the transaction commits.
+ */
+export async function recordBall(
+  matchId: string,
+  rawInput: RecordBallInput,
+  options: { publish?: boolean } = {},
+): Promise<RecordedBallResult> {
+  const computed = computeDeliveryOutcome(rawInput);
+
+  const result = await prisma.$transaction(
+    async (tx) => {
+      // Acquire row-level exclusive lock on the match to serialize seq allocation per match
+      const lockedMatches = await tx.$queryRaw<Array<{ id: string; current_innings: number }>>`
+      SELECT id, current_innings
+      FROM matches
+      WHERE id = ${matchId}
+      FOR UPDATE
+    `;
+
+      const lockedMatch = lockedMatches[0];
+      if (!lockedMatch) {
+        throw new NotFoundError(`Match '${matchId}' not found`);
+      }
+
+      const inningsAggs = await tx.$queryRaw<
+        Array<{
+          innings_id: string;
+          innings_number: number;
+          batting_team: string;
+          bowling_team: string;
+          max_seq: number;
+          total_runs: number;
+          wickets: number;
+          legal_balls: number;
+        }>
+      >`
+        SELECT
+          i.id AS innings_id,
+          i.innings_number,
+          i.batting_team,
+          i.bowling_team,
+          COALESCE((SELECT MAX(seq) FROM balls WHERE match_id = ${matchId}), 0)::int AS max_seq,
+          COALESCE(SUM(b.total_runs), 0)::int AS total_runs,
+          COALESCE(SUM(CASE WHEN b.is_wicket THEN 1 ELSE 0 END), 0)::int AS wickets,
+          COALESCE(SUM(CASE WHEN b.is_legal THEN 1 ELSE 0 END), 0)::int AS legal_balls
+        FROM innings i
+        LEFT JOIN balls b ON b.innings_id = i.id
+        WHERE i.match_id = ${matchId} AND i.innings_number = ${lockedMatch.current_innings}
+        GROUP BY i.id
+      `;
+
+      const inningsAgg = inningsAggs[0];
+      if (!inningsAgg) {
+        throw new NotFoundError(
+          `Innings ${lockedMatch.current_innings} not found for match '${matchId}'`,
+        );
+      }
+
+      const nextSeq = Number(inningsAgg.max_seq) + 1;
+      const priorLegalBalls = Number(inningsAgg.legal_balls);
+      const overNumber = Math.floor(priorLegalBalls / 6);
+      const ballNumber = (priorLegalBalls % 6) + 1;
+
+      const createdBall = await tx.ball.create({
+        data: {
+          matchId,
+          inningsId: inningsAgg.innings_id,
+          seq: nextSeq,
+          overNumber,
+          ballNumber,
+          batsman: rawInput.batsman,
+          bowler: rawInput.bowler,
+          runs: computed.runs,
+          extras: computed.extras,
+          extrasType: computed.extrasType === 'NONE' ? null : computed.extrasType,
+          totalRuns: computed.totalRuns,
+          isLegal: computed.isLegal,
+          isWicket: computed.isWicket,
+          wicketType: computed.wicketType,
+          dismissedPlayer: computed.dismissedPlayer,
+        },
+      });
+
+      const newTotalRuns = Number(inningsAgg.total_runs) + createdBall.totalRuns;
+      const newWickets = Number(inningsAgg.wickets) + (createdBall.isWicket ? 1 : 0);
+      const newLegalBalls = priorLegalBalls + (createdBall.isLegal ? 1 : 0);
+
+      const scorecard: ScorecardSummary = {
+        matchId,
+        innings: inningsAgg.innings_number,
+        battingTeam: inningsAgg.batting_team,
+        bowlingTeam: inningsAgg.bowling_team,
+        totalRuns: newTotalRuns,
+        wickets: newWickets,
+        legalBalls: newLegalBalls,
+        overs: formatOvers(newLegalBalls),
+        runRate: calculateRunRate(newTotalRuns, newLegalBalls),
+      };
+
+      const event: WsBallEvent = {
+        type: 'ball',
+        seq: createdBall.seq,
+        ball: {
+          id: createdBall.id,
+          innings: inningsAgg.innings_number,
+          over: createdBall.overNumber,
+          ball: createdBall.ballNumber,
+          runs: createdBall.runs,
+          extras: createdBall.extras,
+          extrasType: createdBall.extrasType,
+          totalRuns: createdBall.totalRuns,
+          isLegal: createdBall.isLegal,
+          isWicket: createdBall.isWicket,
+          wicketType: createdBall.wicketType,
+          dismissedPlayer: createdBall.dismissedPlayer,
+          batsman: createdBall.batsman,
+          bowler: createdBall.bowler,
+          createdAt: createdBall.createdAt.toISOString(),
+        },
+        scorecard,
+      };
+
+      return { event, scorecard };
+    },
+    {
+      maxWait: 30000,
+      timeout: 30000,
+    },
+  );
+
+  if (options.publish !== false) {
+    await publishMatchEvent(matchId, result.event);
+  }
+
+  return result;
+}
