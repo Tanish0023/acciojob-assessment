@@ -10,6 +10,7 @@ import {
 } from '@krikbuzz/shared';
 import { prisma } from '../lib/prisma';
 import { logger } from '../lib/logger';
+import { metrics } from '../lib/metrics';
 import { NotFoundError } from '../lib/errors';
 import { publishMatchEvent } from '../lib/redis';
 import { enqueueBallCommentary } from '../queues/commentary.queue';
@@ -299,6 +300,8 @@ export async function recordBall(
   );
 
   const shouldPublish = options.publish !== false;
+
+  metrics.recordBallGenerated();
 
   if (shouldPublish) {
     await publishMatchEvent(matchId, result.event);

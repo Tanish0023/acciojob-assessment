@@ -18,7 +18,16 @@ import type {
   UserPublic,
 } from '@krikbuzz/shared';
 
-const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:4000/api';
+function getApiBaseUrl(): string {
+  if (typeof window === 'undefined') {
+    if (process.env.API_URL) {
+      return new URL('api', process.env.API_URL).toString().replace(/\/$/, '');
+    }
+    return process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:4000/api';
+  }
+
+  return process.env.NEXT_PUBLIC_API_URL ?? '/api';
+}
 
 export class ApiClientError extends Error {
   public readonly statusCode: number;
@@ -49,7 +58,7 @@ async function request<T>(path: string, options: RequestOptions = {}): Promise<T
     requestHeaders.set('Authorization', `Bearer ${token}`);
   }
 
-  const response = await fetch(`${API_BASE_URL}${path}`, {
+  const response = await fetch(`${getApiBaseUrl()}${path}`, {
     ...rest,
     credentials: 'include',
     headers: requestHeaders,

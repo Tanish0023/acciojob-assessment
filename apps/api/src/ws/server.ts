@@ -3,6 +3,7 @@ import { WebSocket, WebSocketServer } from 'ws';
 import { WsQuerySchema, type WsBallEvent, type WsServerMessage } from '@krikbuzz/shared';
 import { prisma } from '../lib/prisma';
 import { logger } from '../lib/logger';
+import { metrics } from '../lib/metrics';
 import { onMatchEvent } from '../lib/redis';
 import { computeScorecardFromBalls } from '../services/scoring';
 
@@ -93,13 +94,19 @@ export function attachWebSocketServer(httpServer: HttpServer): {
     };
 
     clients.add(client);
+    metrics.incWsConnection();
 
+    let cleanedUp = false;
     const cleanup = () => {
+      if (cleanedUp) return;
+      cleanedUp = true;
       if (client.unsubscribe) {
         client.unsubscribe();
         client.unsubscribe = null;
       }
-      clients.delete(client);
+      if (clients.delete(client)) {
+        metrics.decWsConnection();
+      }
     };
 
     ws.on('pong', () => {

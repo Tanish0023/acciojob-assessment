@@ -9,9 +9,15 @@ function getWsBaseUrl(): string {
   if (process.env.NEXT_PUBLIC_WS_URL) {
     return process.env.NEXT_PUBLIC_WS_URL;
   }
-  const apiUrl = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:4000/api';
-  const stripped = apiUrl.replace(/\/api\/?$/, '');
-  return stripped.replace(/^http/, 'ws') + '/ws';
+  if (process.env.NEXT_PUBLIC_API_URL) {
+    const stripped = process.env.NEXT_PUBLIC_API_URL.replace(/\/api\/?$/, '');
+    return stripped.replace(/^http/, 'ws') + '/ws';
+  }
+  if (typeof window !== 'undefined') {
+    const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+    return `${protocol}//${window.location.host}/ws`;
+  }
+  return 'ws://localhost:4000/ws';
 }
 
 export function useMatchStream(matchId: string): void {

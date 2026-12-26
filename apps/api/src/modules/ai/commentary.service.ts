@@ -25,7 +25,15 @@ export class CommentaryService {
     this.aiService = aiService;
   }
 
-  public async ensurePendingRecord(ballId: string): Promise<void> {
+  public async ensurePendingRecord(ballId: string): Promise<boolean> {
+    const ball = await prisma.ball.findUnique({
+      where: { id: ballId },
+      select: { id: true },
+    });
+    if (!ball) {
+      return false;
+    }
+
     await prisma.commentary.createMany({
       data: [
         {
@@ -36,12 +44,13 @@ export class CommentaryService {
       ],
       skipDuplicates: true,
     });
+    return true;
   }
 
   public async processBallCommentary(
     job: CommentaryJobData,
     options: { isFinalAttempt?: boolean } = {},
-  ): Promise<CommentaryDTO> {
+  ): Promise<CommentaryDTO | null> {
     const existing = await prisma.commentary.findUnique({
       where: { ballId: job.ballId },
     });
@@ -58,7 +67,11 @@ export class CommentaryService {
       };
     }
 
-    await this.ensurePendingRecord(job.ballId);
+    const ballExists = await this.ensurePendingRecord(job.ballId);
+    if (!ballExists) {
+      logger.debug({ ballId: job.ballId, seq: job.seq }, 'Skipping commentary for deleted ball');
+      return null;
+    }
 
     let commentaryText: string;
     let finalStatus: CommentaryStatus = CommentaryStatus.COMPLETED;

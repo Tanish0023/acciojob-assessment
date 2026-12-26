@@ -98,3 +98,11 @@ export async function closeCommentaryQueue(): Promise<void> {
   commentaryWorker = null;
   commentaryQueue = null;
 }
+
+export async function getCommentaryQueueDepth(): Promise<number> {
+  if (!commentaryQueue) {
+    return 0;
+  }
+  const counts = await commentaryQueue.getJobCounts('waiting', 'active', 'delayed');
+  return (counts.waiting ?? 0) + (counts.active ?? 0) + (counts.delayed ?? 0);
+}

@@ -4,6 +4,7 @@ import { ZodError } from 'zod';
 import type { ApiErrorResponse } from '@krikbuzz/shared';
 import { AppError } from '../lib/errors';
 import { logger } from '../lib/logger';
+import { metrics } from '../lib/metrics';
 
 export function notFoundHandler(req: Request, res: Response): void {
   const body: ApiErrorResponse = {
@@ -73,6 +74,7 @@ export function errorHandler(
     return;
   }
 
+  metrics.incApiError();
   logger.error(
     {
       err: err instanceof Error ? { message: err.message, stack: err.stack } : err,

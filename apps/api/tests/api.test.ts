@@ -158,6 +158,34 @@ describe('Krikbuzz Live API - Phase 1', () => {
       expect(adminAttempt.status).toBe(200);
       expect(adminAttempt.body).toEqual({ authorized: true, role: 'ADMIN' });
     });
+
+    it('POST /api/matches/demo/simulate enforces ADMIN role and records a ball', async () => {
+      const unauth = await request(app).post('/api/matches/demo/simulate').send({});
+      expect(unauth.status).toBe(401);
+
+      const fanAttempt = await request(app)
+        .post('/api/matches/demo/simulate')
+        .set('Authorization', `Bearer ${fanToken}`)
+        .send({});
+      expect(fanAttempt.status).toBe(403);
+
+      const adminAttempt = await request(app)
+        .post('/api/matches/demo/simulate')
+        .set('Authorization', `Bearer ${adminToken}`)
+        .send({ runs: 4, batsman: 'Virat Kohli', bowler: 'Pat Cummins' });
+      expect(adminAttempt.status).toBe(201);
+      expect(adminAttempt.body.success).toBe(true);
+      expect(adminAttempt.body.event.type).toBe('ball');
+      expect(adminAttempt.body.event.ball.runs).toBe(4);
+    });
+  });
+
+  describe('Readiness Endpoint', () => {
+    it('GET /api/ready returns database and redis status', async () => {
+      const res = await request(app).get('/api/ready');
+      expect(res.status).toBe(200);
+      expect(res.body.checks.database).toBe('up');
+    });
   });
 
   describe('Foundational Match Endpoints', () => {

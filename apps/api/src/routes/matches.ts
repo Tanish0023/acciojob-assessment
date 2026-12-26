@@ -5,6 +5,7 @@ import {
   ChatMessageSchema,
   CreatePredictionSchema,
   LeaderboardQuerySchema,
+  RecordBallSchema,
   type AskMatchInput,
   type AskMatchResponse,
   type BallsResponse,
@@ -17,6 +18,7 @@ import {
   type MatchesResponse,
   type MyPredictionsResponse,
   type PostChatResponse,
+  type RecordBallInput,
 } from '@krikbuzz/shared';
 import { prisma } from '../lib/prisma';
 import { NotFoundError } from '../lib/errors';
@@ -29,7 +31,7 @@ import {
 } from '../services/predictions';
 import { askMatchService } from '../modules/ai/ask-match.service';
 import { getChatHistory, postChatMessage } from '../services/chat.service';
-import { getMatchScorecard } from '../services/scoring';
+import { getMatchScorecard, recordBall } from '../services/scoring';
 
 export const matchesRouter = Router();
 
@@ -234,6 +236,38 @@ matchesRouter.post(
   },
 );
 
+matchesRouter.post(
+  '/:id/simulate',
+  requireAuth,
+  requireRole('ADMIN'),
+  validate({ body: RecordBallSchema.partial() }),
+  async (req, res, next) => {
+    try {
+      const matchId = String(req.params.id);
+      const body = req.body as Partial<RecordBallInput>;
+      const delivery: RecordBallInput = {
+        batsman: body.batsman ?? 'Virat Kohli',
+        bowler: body.bowler ?? 'Mitchell Starc',
+        runs: body.runs ?? 1,
+        extras: body.extras ?? 0,
+        extrasType: body.extrasType ?? 'NONE',
+        isWicket: body.isWicket ?? false,
+        wicketType: body.wicketType ?? 'NONE',
+        dismissedPlayer: body.dismissedPlayer ?? null,
+      };
+
+      const result = await recordBall(matchId, delivery);
+      res.status(201).json({
+        success: true,
+        event: result.event,
+        scorecard: result.scorecard,
+      });
+    } catch (error) {
+      next(error);
+    }
+  },
+);
+
 matchesRouter.get('/:id/balls', validate({ query: BallsQuerySchema }), async (req, res, next) => {
   try {
     const matchId = String(req.params.id);
@@ -425,6 +459,38 @@ matchesRouter.post(
         message,
       };
       res.status(201).json(response);
+    } catch (error) {
+      next(error);
+    }
+  },
+);
+
+matchesRouter.post(
+  '/:id/simulate',
+  requireAuth,
+  requireRole('ADMIN'),
+  validate({ body: RecordBallSchema.partial() }),
+  async (req, res, next) => {
+    try {
+      const matchId = String(req.params.id);
+      const body = req.body as Partial<RecordBallInput>;
+      const delivery: RecordBallInput = {
+        batsman: body.batsman ?? 'Virat Kohli',
+        bowler: body.bowler ?? 'Mitchell Starc',
+        runs: body.runs ?? 1,
+        extras: body.extras ?? 0,
+        extrasType: body.extrasType ?? 'NONE',
+        isWicket: body.isWicket ?? false,
+        wicketType: body.wicketType ?? 'NONE',
+        dismissedPlayer: body.dismissedPlayer ?? null,
+      };
+
+      const result = await recordBall(matchId, delivery);
+      res.status(201).json({
+        success: true,
+        event: result.event,
+        scorecard: result.scorecard,
+      });
     } catch (error) {
       next(error);
     }

@@ -22,7 +22,9 @@ async function start(): Promise<void> {
 
   await initRedisPubSub();
   initCommentaryQueue();
-  startCommentaryWorker();
+  if (process.env.DISABLE_WORKER !== 'true') {
+    startCommentaryWorker();
+  }
 
   const wsHandle = attachWebSocketServer(httpServer);
 

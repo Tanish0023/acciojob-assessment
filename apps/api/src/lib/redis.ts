@@ -36,6 +36,10 @@ export function getMatchChannel(matchId: string): string {
   return `${MATCH_CHANNEL_PREFIX}${matchId}${MATCH_CHANNEL_SUFFIX}`;
 }
 
+export function isRedisReady(): boolean {
+  return pubConnected && subConnected;
+}
+
 export async function initRedisPubSub(): Promise<void> {
   if (!pubClient) {
     pubClient = buildRedisClient('publisher');

@@ -1,6 +1,7 @@
 import type { ZodSchema } from 'zod';
 import { getEnv } from '../../config/env';
 import { logger } from '../../lib/logger';
+import { metrics } from '../../lib/metrics';
 
 export interface AiTokenUsage {
   promptTokens?: number;
@@ -66,12 +67,14 @@ export class AiService {
       const start = performance.now();
       try {
         const result = await this.provider.generateText(prompt, { timeoutMs });
+        const durationMs = Math.round(performance.now() - start);
+        metrics.recordAiSuccess(options.operation, durationMs);
         logger.info(
           {
             provider: this.provider.name,
             operation: options.operation,
             attempt: attempt + 1,
-            durationMs: Math.round(performance.now() - start),
+            durationMs,
             usage: result.usage,
           },
           'ai_text_success',
@@ -79,6 +82,7 @@ export class AiService {
         return result;
       } catch (err) {
         lastError = err;
+        metrics.incAiFailure();
         logger.warn(
           {
             provider: this.provider.name,
