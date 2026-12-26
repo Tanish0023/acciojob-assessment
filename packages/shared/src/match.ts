@@ -21,7 +21,7 @@ export type WicketType = z.infer<typeof WicketTypeSchema>;
 export const ModerationStatusSchema = z.enum(['PENDING', 'APPROVED', 'REJECTED']);
 export type ModerationStatus = z.infer<typeof ModerationStatusSchema>;
 
-export const CommentaryStatusSchema = z.enum(['PENDING', 'PUBLISHED', 'FAILED']);
+export const CommentaryStatusSchema = z.enum(['PENDING', 'COMPLETED', 'FAILED']);
 export type CommentaryStatus = z.infer<typeof CommentaryStatusSchema>;
 
 export interface InningsDTO {
@@ -219,10 +219,84 @@ export interface WsLeaderboardUpdatedEvent {
   leaderboard: LeaderboardEntry[];
 }
 
+export interface CommentaryDTO {
+  id: string;
+  ballId: string;
+  seq: number;
+  text: string;
+  status: CommentaryStatus;
+  createdAt: string;
+}
+
+export interface CommentaryListResponse {
+  commentaries: CommentaryDTO[];
+}
+
+export interface WsCommentaryUpdatedEvent {
+  type: 'commentary_updated';
+  matchId: string;
+  commentary: CommentaryDTO;
+}
+
+export const AskMatchSchema = z
+  .object({
+    question: z
+      .string()
+      .trim()
+      .min(2, 'Question must be at least 2 characters')
+      .max(300, 'Question must be at most 300 characters'),
+  })
+  .strict();
+
+export type AskMatchInput = z.infer<typeof AskMatchSchema>;
+
+export interface AskMatchResponse {
+  answer: string;
+}
+
+export const ChatMessageSchema = z
+  .object({
+    text: z
+      .string()
+      .trim()
+      .min(1, 'Message cannot be empty')
+      .max(500, 'Message must be at most 500 characters'),
+  })
+  .strict();
+
+export type ChatMessageInput = z.infer<typeof ChatMessageSchema>;
+
+export interface ChatMessageDTO {
+  id: string;
+  user: {
+    id?: string;
+    name: string;
+  };
+  text: string;
+  createdAt: string;
+}
+
+export interface ChatHistoryResponse {
+  messages: ChatMessageDTO[];
+}
+
+export interface PostChatResponse {
+  success: true;
+  message: ChatMessageDTO;
+}
+
+export interface WsChatMessageEvent {
+  type: 'chat_message';
+  matchId: string;
+  message: ChatMessageDTO;
+}
+
 export type WsServerMessage =
   | WsBallEvent
   | WsErrorEvent
   | WsPredictionLockedEvent
   | WsOverCompletedEvent
   | WsPredictionScoredEvent
-  | WsLeaderboardUpdatedEvent;
+  | WsLeaderboardUpdatedEvent
+  | WsCommentaryUpdatedEvent
+  | WsChatMessageEvent;

@@ -6,8 +6,10 @@ import {
   type WsBallEvent,
 } from '@krikbuzz/shared';
 import { prisma } from '../lib/prisma';
+import { logger } from '../lib/logger';
 import { NotFoundError } from '../lib/errors';
 import { publishMatchEvent } from '../lib/redis';
+import { enqueueBallCommentary } from '../queues/commentary.queue';
 import { settleOverPredictions } from './predictions';
 
 export interface ComputedDelivery {
@@ -305,6 +307,32 @@ export async function recordBall(
         over: result.overNumber,
       });
     }
+
+    // Non-blocking background commentary enqueue
+    void enqueueBallCommentary({
+      matchId,
+      ballId: result.event.ball.id,
+      seq: result.event.seq,
+      delivery: {
+        over: result.event.ball.over,
+        ball: result.event.ball.ball,
+        batsman: result.event.ball.batsman,
+        bowler: result.event.ball.bowler,
+        runs: result.event.ball.runs,
+        extras: result.event.ball.extras,
+        extrasType: result.event.ball.extrasType,
+        totalRuns: result.event.ball.totalRuns,
+        isLegal: result.event.ball.isLegal,
+        isWicket: result.event.ball.isWicket,
+        wicketType: result.event.ball.wicketType,
+        dismissedPlayer: result.event.ball.dismissedPlayer,
+      },
+    }).catch((err) => {
+      logger.warn(
+        { ballId: result.event.ball.id, err: err instanceof Error ? err.message : String(err) },
+        'Failed to enqueue ball commentary job',
+      );
+    });
   }
 
   if (result.isOverCompleted) {

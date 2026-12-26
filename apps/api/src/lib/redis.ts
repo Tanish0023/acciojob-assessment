@@ -195,6 +195,42 @@ export async function releaseDistributedLock(key: string, ownerId: string): Prom
   }
 }
 
+const RATE_LIMIT_SCRIPT = `
+  local current = redis.call("incr", KEYS[1])
+  if current == 1 then
+    redis.call("pexpire", KEYS[1], ARGV[1])
+  end
+  local ttl = redis.call("pttl", KEYS[1])
+  return {current, ttl}
+`;
+
+export async function checkChatRateLimit(
+  matchId: string,
+  userId: string,
+  maxRequests: number,
+  windowMs: number,
+): Promise<{ allowed: boolean; count: number; ttlMs: number }> {
+  if (!pubClient || !pubConnected) {
+    return { allowed: true, count: 1, ttlMs: windowMs };
+  }
+
+  const key = `krikbuzz:ratelimit:chat:${matchId}:${userId}`;
+  const res = (await pubClient.eval(
+    RATE_LIMIT_SCRIPT,
+    1,
+    key,
+    String(windowMs),
+  )) as [number, number];
+
+  const count = Number(res[0]);
+  const ttlMs = Math.max(0, Number(res[1]));
+  return {
+    allowed: count <= maxRequests,
+    count,
+    ttlMs,
+  };
+}
+
 export async function closeRedisPubSub(): Promise<void> {
   pubConnected = false;
   subConnected = false;

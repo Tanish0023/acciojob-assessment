@@ -6,6 +6,11 @@ import { closeRedisPubSub, initRedisPubSub } from './lib/redis';
 import { createApp } from './app';
 import { attachWebSocketServer } from './ws/server';
 import { demoSimulator } from './services/simulator';
+import {
+  closeCommentaryQueue,
+  initCommentaryQueue,
+  startCommentaryWorker,
+} from './queues/commentary.queue';
 
 async function start(): Promise<void> {
   const env = getEnv();
@@ -16,6 +21,8 @@ async function start(): Promise<void> {
   logger.info('Connected to PostgreSQL database');
 
   await initRedisPubSub();
+  initCommentaryQueue();
+  startCommentaryWorker();
 
   const wsHandle = attachWebSocketServer(httpServer);
 
@@ -33,6 +40,7 @@ async function start(): Promise<void> {
   const shutdown = async (signal: string) => {
     logger.info({ signal }, 'Shutting down API & WebSocket server');
     await demoSimulator.stop();
+    await closeCommentaryQueue();
     await wsHandle.close();
     await closeRedisPubSub();
     httpServer.close(async () => {

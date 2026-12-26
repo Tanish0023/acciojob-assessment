@@ -10,6 +10,9 @@ const EnvSchema = z.object({
   JWT_EXPIRES_IN: z.string().min(1).default('7d'),
   CORS_ORIGIN: z.string().default('http://localhost:3000'),
   LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']).optional(),
+  GEMINI_API_KEY: z.string().optional(),
+  GEMINI_MODEL: z.string().default('gemini-2.5-flash'),
+  AI_TIMEOUT_MS: z.coerce.number().int().min(500).max(30000).default(8000),
 });
 
 export type Env = z.infer<typeof EnvSchema>;

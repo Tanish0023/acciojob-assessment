@@ -1,14 +1,22 @@
 import { Router } from 'express';
 import {
+  AskMatchSchema,
   BallsQuerySchema,
+  ChatMessageSchema,
   CreatePredictionSchema,
   LeaderboardQuerySchema,
+  type AskMatchInput,
+  type AskMatchResponse,
   type BallsResponse,
+  type ChatHistoryResponse,
+  type ChatMessageInput,
+  type CommentaryListResponse,
   type CreatePredictionInput,
   type CreatePredictionResponse,
   type LeaderboardResponse,
   type MatchesResponse,
   type MyPredictionsResponse,
+  type PostChatResponse,
 } from '@krikbuzz/shared';
 import { prisma } from '../lib/prisma';
 import { NotFoundError } from '../lib/errors';
@@ -19,6 +27,8 @@ import {
   getUserMatchPredictions,
   submitPrediction,
 } from '../services/predictions';
+import { askMatchService } from '../modules/ai/ask-match.service';
+import { getChatHistory, postChatMessage } from '../services/chat.service';
 
 export const matchesRouter = Router();
 
@@ -106,6 +116,99 @@ matchesRouter.get(
       const leaderboard = await getMatchLeaderboard(matchId, { limit, offset });
       const response: LeaderboardResponse = { leaderboard };
       res.status(200).json(response);
+    } catch (error) {
+      next(error);
+    }
+  },
+);
+
+matchesRouter.get('/:id/commentary', async (req, res, next) => {
+  try {
+    const matchId = String(req.params.id);
+    const match = await prisma.match.findUnique({
+      where: { id: matchId },
+      select: { id: true },
+    });
+
+    if (!match) {
+      throw new NotFoundError(`Match '${matchId}' not found`);
+    }
+
+    const commentaries = await prisma.commentary.findMany({
+      where: {
+        ball: { matchId },
+      },
+      include: {
+        ball: {
+          select: { seq: true },
+        },
+      },
+      orderBy: {
+        ball: { seq: 'desc' },
+      },
+      take: 30,
+    });
+
+    const response: CommentaryListResponse = {
+      commentaries: commentaries.reverse().map((c) => ({
+        id: c.id,
+        ballId: c.ballId,
+        seq: c.ball.seq,
+        text: c.text,
+        status: c.status,
+        createdAt: c.createdAt.toISOString(),
+      })),
+    };
+
+    res.status(200).json(response);
+  } catch (error) {
+    next(error);
+  }
+});
+
+matchesRouter.post(
+  '/:id/ask',
+  validate({ body: AskMatchSchema }),
+  async (req, res, next) => {
+    try {
+      const matchId = String(req.params.id);
+      const { question } = req.body as AskMatchInput;
+      const answer = await askMatchService.answerQuestion(matchId, question);
+      const response: AskMatchResponse = { answer };
+      res.status(200).json(response);
+    } catch (error) {
+      next(error);
+    }
+  },
+);
+
+matchesRouter.get('/:id/chat', async (req, res, next) => {
+  try {
+    const matchId = String(req.params.id);
+    const messages = await getChatHistory(matchId, 50);
+    const response: ChatHistoryResponse = { messages };
+    res.status(200).json(response);
+  } catch (error) {
+    next(error);
+  }
+});
+
+matchesRouter.post(
+  '/:id/chat',
+  requireAuth,
+  requireRole('FAN'),
+  validate({ body: ChatMessageSchema }),
+  async (req, res, next) => {
+    try {
+      const matchId = String(req.params.id);
+      const userId = req.user!.sub;
+      const { text } = req.body as ChatMessageInput;
+      const message = await postChatMessage(matchId, userId, text);
+      const response: PostChatResponse = {
+        success: true,
+        message,
+      };
+      res.status(201).json(response);
     } catch (error) {
       next(error);
     }
@@ -210,6 +313,99 @@ matchesRouter.get(
       const leaderboard = await getMatchLeaderboard(matchId, { limit, offset });
       const response: LeaderboardResponse = { leaderboard };
       res.status(200).json(response);
+    } catch (error) {
+      next(error);
+    }
+  },
+);
+
+matchesRouter.get('/:id/commentary', async (req, res, next) => {
+  try {
+    const matchId = String(req.params.id);
+    const match = await prisma.match.findUnique({
+      where: { id: matchId },
+      select: { id: true },
+    });
+
+    if (!match) {
+      throw new NotFoundError(`Match '${matchId}' not found`);
+    }
+
+    const commentaries = await prisma.commentary.findMany({
+      where: {
+        ball: { matchId },
+      },
+      include: {
+        ball: {
+          select: { seq: true },
+        },
+      },
+      orderBy: {
+        ball: { seq: 'desc' },
+      },
+      take: 30,
+    });
+
+    const response: CommentaryListResponse = {
+      commentaries: commentaries.reverse().map((c) => ({
+        id: c.id,
+        ballId: c.ballId,
+        seq: c.ball.seq,
+        text: c.text,
+        status: c.status,
+        createdAt: c.createdAt.toISOString(),
+      })),
+    };
+
+    res.status(200).json(response);
+  } catch (error) {
+    next(error);
+  }
+});
+
+matchesRouter.post(
+  '/:id/ask',
+  validate({ body: AskMatchSchema }),
+  async (req, res, next) => {
+    try {
+      const matchId = String(req.params.id);
+      const { question } = req.body as AskMatchInput;
+      const answer = await askMatchService.answerQuestion(matchId, question);
+      const response: AskMatchResponse = { answer };
+      res.status(200).json(response);
+    } catch (error) {
+      next(error);
+    }
+  },
+);
+
+matchesRouter.get('/:id/chat', async (req, res, next) => {
+  try {
+    const matchId = String(req.params.id);
+    const messages = await getChatHistory(matchId, 50);
+    const response: ChatHistoryResponse = { messages };
+    res.status(200).json(response);
+  } catch (error) {
+    next(error);
+  }
+});
+
+matchesRouter.post(
+  '/:id/chat',
+  requireAuth,
+  requireRole('FAN'),
+  validate({ body: ChatMessageSchema }),
+  async (req, res, next) => {
+    try {
+      const matchId = String(req.params.id);
+      const userId = req.user!.sub;
+      const { text } = req.body as ChatMessageInput;
+      const message = await postChatMessage(matchId, userId, text);
+      const response: PostChatResponse = {
+        success: true,
+        message,
+      };
+      res.status(201).json(response);
     } catch (error) {
       next(error);
     }

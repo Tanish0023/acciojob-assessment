@@ -1,7 +1,10 @@
 import type {
   ApiErrorResponse,
+  AskMatchResponse,
   AuthResponse,
   BallsResponse,
+  ChatHistoryResponse,
+  CommentaryListResponse,
   CreatePredictionInput,
   CreatePredictionResponse,
   HealthResponse,
@@ -9,6 +12,7 @@ import type {
   LoginInput,
   MatchesResponse,
   MyPredictionsResponse,
+  PostChatResponse,
   SignupInput,
   UserPublic,
 } from '@krikbuzz/shared';
@@ -108,4 +112,23 @@ export const apiClient = {
     request<LeaderboardResponse>(
       `/matches/${encodeURIComponent(matchId)}/leaderboard?limit=${limit}&offset=${offset}`,
     ),
+
+  getCommentaries: (matchId: string) =>
+    request<CommentaryListResponse>(`/matches/${encodeURIComponent(matchId)}/commentary`),
+
+  askMatch: (matchId: string, question: string) =>
+    request<AskMatchResponse>(`/matches/${encodeURIComponent(matchId)}/ask`, {
+      method: 'POST',
+      body: JSON.stringify({ question }),
+    }),
+
+  getChatHistory: (matchId: string) =>
+    request<ChatHistoryResponse>(`/matches/${encodeURIComponent(matchId)}/chat`),
+
+  postChatMessage: (matchId: string, token: string, text: string) =>
+    request<PostChatResponse>(`/matches/${encodeURIComponent(matchId)}/chat`, {
+      method: 'POST',
+      token,
+      body: JSON.stringify({ text }),
+    }),
 };
