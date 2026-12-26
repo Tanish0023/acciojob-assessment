@@ -1,0 +1,28 @@
+{
+  "name": "krikbuzz-live",
+  "version": "1.0.0",
+  "private": true,
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "scripts": {
+    "dev": "concurrently -n api,web -c cyan,green \"npm run dev --workspace=@krikbuzz/api\" \"npm run dev --workspace=@krikbuzz/web\"",
+    "build": "npm run build --workspace=@krikbuzz/shared && npm run build --workspace=@krikbuzz/api && npm run build --workspace=@krikbuzz/web",
+    "lint": "npm run lint --workspace=@krikbuzz/shared && npm run lint --workspace=@krikbuzz/api && npm run lint --workspace=@krikbuzz/web",
+    "typecheck": "npm run typecheck --workspace=@krikbuzz/shared && npm run typecheck --workspace=@krikbuzz/api && npm run typecheck --workspace=@krikbuzz/web",
+    "test": "npm run test --workspace=@krikbuzz/api",
+    "db:migrate": "npm run db:migrate --workspace=@krikbuzz/api",
+    "db:migrate:deploy": "npm run db:migrate:deploy --workspace=@krikbuzz/api",
+    "db:seed": "npm run db:seed --workspace=@krikbuzz/api",
+    "db:generate": "npm run db:generate --workspace=@krikbuzz/api"
+  },
+  "devDependencies": {
+    "concurrently": "^9.1.2",
+    "typescript": "^5.7.3"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "packageManager": "yarn@1.22.22+sha512.a6b2f7906b721bba3d67d4aff083df04dad64c399707841b7acf00f6b133b7ac24255f2652fa22ae3534329dc6180534e98d17432037ff6fd140556e2bb3137e"
+}
