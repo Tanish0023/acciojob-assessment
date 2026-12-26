@@ -132,4 +132,97 @@ export interface WsErrorEvent {
   message: string;
 }
 
-export type WsServerMessage = WsBallEvent | WsErrorEvent;
+export const PredictionBucketSchema = z.enum(['0-5', '6-10', '11+']);
+export type PredictionBucket = z.infer<typeof PredictionBucketSchema>;
+
+export const CreatePredictionSchema = z
+  .object({
+    innings: z.number().int().min(1, 'innings must be at least 1'),
+    over: z.number().int().min(0, 'over must be 0 or greater'),
+    bucket: PredictionBucketSchema,
+  })
+  .strict();
+
+export type CreatePredictionInput = z.infer<typeof CreatePredictionSchema>;
+
+export interface PredictionDTO {
+  id: string;
+  innings: number;
+  over: number;
+  bucket: PredictionBucket;
+  points?: number;
+  scoredAt?: string | null;
+  createdAt?: string;
+}
+
+export interface CreatePredictionResponse {
+  success: true;
+  prediction: PredictionDTO;
+}
+
+export interface MyPredictionsResponse {
+  predictions: PredictionDTO[];
+}
+
+export const LeaderboardQuerySchema = z.object({
+  limit: z.coerce.number().int().min(1).max(100).default(50),
+  offset: z.coerce.number().int().min(0).default(0),
+});
+
+export type LeaderboardQuery = z.infer<typeof LeaderboardQuerySchema>;
+
+export interface LeaderboardEntry {
+  rank: number;
+  userId: string;
+  name: string;
+  points: number;
+  correctPredictions: number;
+}
+
+export interface LeaderboardResponse {
+  leaderboard: LeaderboardEntry[];
+}
+
+export interface WsPredictionLockedEvent {
+  type: 'prediction_locked';
+  matchId: string;
+  innings: number;
+  over: number;
+}
+
+export interface WsOverCompletedEvent {
+  type: 'over_completed';
+  matchId: string;
+  innings: number;
+  over: number;
+  totalRuns: number;
+  actualBucket: PredictionBucket;
+}
+
+export interface WsPredictionScoredEvent {
+  type: 'prediction_scored';
+  matchId: string;
+  innings: number;
+  over: number;
+  totalRuns: number;
+  actualBucket: PredictionBucket;
+  results: Array<{
+    userId: string;
+    bucket: PredictionBucket;
+    points: number;
+  }>;
+}
+
+export interface WsLeaderboardUpdatedEvent {
+  type: 'leaderboard_updated';
+  matchId: string;
+  leaderboard: LeaderboardEntry[];
+}
+
+export type WsServerMessage =
+  | WsBallEvent
+  | WsErrorEvent
+  | WsPredictionLockedEvent
+  | WsOverCompletedEvent
+  | WsPredictionScoredEvent
+  | WsLeaderboardUpdatedEvent;

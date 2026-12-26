@@ -126,11 +126,14 @@ export default function HomePage() {
                     <div className="flex items-center justify-between rounded-lg border border-border bg-background/60 px-4 py-3">
                       <div className="flex items-center gap-2 text-sm text-slate-300">
                         <Activity className="h-4 w-4 text-primary" />
-                        <span>Match Centre Ready</span>
+                        <span>Innings {match.currentInnings}</span>
                       </div>
-                      <span className="font-mono text-xs font-semibold text-primary">
-                        INNINGS {match.currentInnings}
-                      </span>
+                      <Button size="sm" asChild>
+                        <Link href={`/matches/${match.id}`}>
+                          Live Predictions
+                          <ArrowRight className="h-3.5 w-3.5" />
+                        </Link>
+                      </Button>
                     </div>
                   </CardContent>
                 </Card>

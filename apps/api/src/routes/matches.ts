@@ -1,8 +1,24 @@
 import { Router } from 'express';
-import { BallsQuerySchema, type BallsResponse, type MatchesResponse } from '@krikbuzz/shared';
+import {
+  BallsQuerySchema,
+  CreatePredictionSchema,
+  LeaderboardQuerySchema,
+  type BallsResponse,
+  type CreatePredictionInput,
+  type CreatePredictionResponse,
+  type LeaderboardResponse,
+  type MatchesResponse,
+  type MyPredictionsResponse,
+} from '@krikbuzz/shared';
 import { prisma } from '../lib/prisma';
 import { NotFoundError } from '../lib/errors';
 import { validate } from '../middleware/validate';
+import { requireAuth, requireRole } from '../middleware/auth';
+import {
+  getMatchLeaderboard,
+  getUserMatchPredictions,
+  submitPrediction,
+} from '../services/predictions';
 
 export const matchesRouter = Router();
 
@@ -41,6 +57,60 @@ matchesRouter.get('/', async (_req, res, next) => {
     next(error);
   }
 });
+
+matchesRouter.post(
+  '/:id/predictions',
+  requireAuth,
+  requireRole('FAN'),
+  validate({ body: CreatePredictionSchema }),
+  async (req, res, next) => {
+    try {
+      const matchId = String(req.params.id);
+      const userId = req.user!.sub;
+      const body = req.body as CreatePredictionInput;
+
+      const prediction = await submitPrediction(matchId, userId, body);
+      const response: CreatePredictionResponse = {
+        success: true,
+        prediction,
+      };
+
+      res.status(201).json(response);
+    } catch (error) {
+      next(error);
+    }
+  },
+);
+
+matchesRouter.get('/:id/predictions/me', requireAuth, async (req, res, next) => {
+  try {
+    const matchId = String(req.params.id);
+    const userId = req.user!.sub;
+    const predictions = await getUserMatchPredictions(matchId, userId);
+    const response: MyPredictionsResponse = { predictions };
+    res.status(200).json(response);
+  } catch (error) {
+    next(error);
+  }
+});
+
+matchesRouter.get(
+  '/:id/leaderboard',
+  validate({ query: LeaderboardQuerySchema }),
+  async (req, res, next) => {
+    try {
+      const matchId = String(req.params.id);
+      const limit = Number(req.query.limit ?? 50);
+      const offset = Number(req.query.offset ?? 0);
+
+      const leaderboard = await getMatchLeaderboard(matchId, { limit, offset });
+      const response: LeaderboardResponse = { leaderboard };
+      res.status(200).json(response);
+    } catch (error) {
+      next(error);
+    }
+  },
+);
 
 matchesRouter.get('/:id/balls', validate({ query: BallsQuerySchema }), async (req, res, next) => {
   try {
@@ -91,3 +161,57 @@ matchesRouter.get('/:id/balls', validate({ query: BallsQuerySchema }), async (re
     next(error);
   }
 });
+
+matchesRouter.post(
+  '/:id/predictions',
+  requireAuth,
+  requireRole('FAN'),
+  validate({ body: CreatePredictionSchema }),
+  async (req, res, next) => {
+    try {
+      const matchId = String(req.params.id);
+      const userId = req.user!.sub;
+      const body = req.body as CreatePredictionInput;
+
+      const prediction = await submitPrediction(matchId, userId, body);
+      const response: CreatePredictionResponse = {
+        success: true,
+        prediction,
+      };
+
+      res.status(201).json(response);
+    } catch (error) {
+      next(error);
+    }
+  },
+);
+
+matchesRouter.get('/:id/predictions/me', requireAuth, async (req, res, next) => {
+  try {
+    const matchId = String(req.params.id);
+    const userId = req.user!.sub;
+    const predictions = await getUserMatchPredictions(matchId, userId);
+    const response: MyPredictionsResponse = { predictions };
+    res.status(200).json(response);
+  } catch (error) {
+    next(error);
+  }
+});
+
+matchesRouter.get(
+  '/:id/leaderboard',
+  validate({ query: LeaderboardQuerySchema }),
+  async (req, res, next) => {
+    try {
+      const matchId = String(req.params.id);
+      const limit = Number(req.query.limit ?? 50);
+      const offset = Number(req.query.offset ?? 0);
+
+      const leaderboard = await getMatchLeaderboard(matchId, { limit, offset });
+      const response: LeaderboardResponse = { leaderboard };
+      res.status(200).json(response);
+    } catch (error) {
+      next(error);
+    }
+  },
+);

@@ -8,6 +8,7 @@ import {
 import { prisma } from '../lib/prisma';
 import { NotFoundError } from '../lib/errors';
 import { publishMatchEvent } from '../lib/redis';
+import { settleOverPredictions } from './predictions';
 
 export interface ComputedDelivery {
   runs: number;
@@ -180,6 +181,7 @@ export async function recordBall(
           batting_team: string;
           bowling_team: string;
           max_seq: number;
+          max_over_number: number;
           total_runs: number;
           wickets: number;
           legal_balls: number;
@@ -191,6 +193,7 @@ export async function recordBall(
           i.batting_team,
           i.bowling_team,
           COALESCE((SELECT MAX(seq) FROM balls WHERE match_id = ${matchId}), 0)::int AS max_seq,
+          COALESCE(MAX(b.over_number), -1)::int AS max_over_number,
           COALESCE(SUM(b.total_runs), 0)::int AS total_runs,
           COALESCE(SUM(CASE WHEN b.is_wicket THEN 1 ELSE 0 END), 0)::int AS wickets,
           COALESCE(SUM(CASE WHEN b.is_legal THEN 1 ELSE 0 END), 0)::int AS legal_balls
@@ -211,6 +214,7 @@ export async function recordBall(
       const priorLegalBalls = Number(inningsAgg.legal_balls);
       const overNumber = Math.floor(priorLegalBalls / 6);
       const ballNumber = (priorLegalBalls % 6) + 1;
+      const isFirstBallOfOver = overNumber > Number(inningsAgg.max_over_number);
 
       const createdBall = await tx.ball.create({
         data: {
@@ -271,7 +275,17 @@ export async function recordBall(
         scorecard,
       };
 
-      return { event, scorecard };
+      const isOverCompleted = createdBall.isLegal && newLegalBalls % 6 === 0;
+
+      return {
+        event,
+        scorecard,
+        inningsId: inningsAgg.innings_id,
+        inningsNumber: inningsAgg.innings_number,
+        overNumber,
+        isFirstBallOfOver,
+        isOverCompleted,
+      };
     },
     {
       maxWait: 30000,
@@ -279,9 +293,32 @@ export async function recordBall(
     },
   );
 
-  if (options.publish !== false) {
+  const shouldPublish = options.publish !== false;
+
+  if (shouldPublish) {
     await publishMatchEvent(matchId, result.event);
+    if (result.isFirstBallOfOver) {
+      await publishMatchEvent(matchId, {
+        type: 'prediction_locked',
+        matchId,
+        innings: result.inningsNumber,
+        over: result.overNumber,
+      });
+    }
   }
 
-  return result;
+  if (result.isOverCompleted) {
+    await settleOverPredictions(
+      matchId,
+      result.inningsId,
+      result.inningsNumber,
+      result.overNumber,
+      { publish: shouldPublish },
+    );
+  }
+
+  return {
+    event: result.event,
+    scorecard: result.scorecard,
+  };
 }

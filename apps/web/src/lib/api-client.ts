@@ -2,9 +2,13 @@ import type {
   ApiErrorResponse,
   AuthResponse,
   BallsResponse,
+  CreatePredictionInput,
+  CreatePredictionResponse,
   HealthResponse,
+  LeaderboardResponse,
   LoginInput,
   MatchesResponse,
+  MyPredictionsResponse,
   SignupInput,
   UserPublic,
 } from '@krikbuzz/shared';
@@ -86,4 +90,22 @@ export const apiClient = {
 
   getMatchBalls: (matchId: string, since = 0) =>
     request<BallsResponse>(`/matches/${encodeURIComponent(matchId)}/balls?since=${since}`),
+
+  submitPrediction: (matchId: string, token: string, data: CreatePredictionInput) =>
+    request<CreatePredictionResponse>(`/matches/${encodeURIComponent(matchId)}/predictions`, {
+      method: 'POST',
+      token,
+      body: JSON.stringify(data),
+    }),
+
+  getMyPredictions: (matchId: string, token: string) =>
+    request<MyPredictionsResponse>(`/matches/${encodeURIComponent(matchId)}/predictions/me`, {
+      method: 'GET',
+      token,
+    }),
+
+  getLeaderboard: (matchId: string, limit = 50, offset = 0) =>
+    request<LeaderboardResponse>(
+      `/matches/${encodeURIComponent(matchId)}/leaderboard?limit=${limit}&offset=${offset}`,
+    ),
 };

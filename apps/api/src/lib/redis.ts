@@ -1,6 +1,6 @@
 import { EventEmitter } from 'events';
 import Redis from 'ioredis';
-import type { WsBallEvent } from '@krikbuzz/shared';
+import type { WsServerMessage } from '@krikbuzz/shared';
 import { getEnv } from '../config/env';
 import { logger } from './logger';
 
@@ -85,7 +85,7 @@ export async function initRedisPubSub(): Promise<void> {
         channel.length - MATCH_CHANNEL_SUFFIX.length,
       );
       try {
-        const event = JSON.parse(message) as WsBallEvent;
+        const event = JSON.parse(message) as WsServerMessage;
         localEmitter.emit(matchId, event);
       } catch (err) {
         logger.warn(
@@ -106,7 +106,7 @@ export async function initRedisPubSub(): Promise<void> {
   }
 }
 
-export async function publishMatchEvent(matchId: string, event: WsBallEvent): Promise<void> {
+export async function publishMatchEvent(matchId: string, event: WsServerMessage): Promise<void> {
   if (pubClient && pubConnected) {
     try {
       await pubClient.publish(getMatchChannel(matchId), JSON.stringify(event));
@@ -127,7 +127,7 @@ export async function publishMatchEvent(matchId: string, event: WsBallEvent): Pr
 
 export function onMatchEvent(
   matchId: string,
-  listener: (event: WsBallEvent) => void,
+  listener: (event: WsServerMessage) => void,
 ): () => void {
   localEmitter.on(matchId, listener);
   return () => {

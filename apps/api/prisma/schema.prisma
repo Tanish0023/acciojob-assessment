@@ -57,6 +57,7 @@ model Match {
   innings        Innings[]
   balls          Ball[]
   predictions    Prediction[]
+  overSettlements OverSettlement[]
   chatMessages   ChatMessage[]
 
   @@index([status])
@@ -109,22 +110,41 @@ model Ball {
 }
 
 model Prediction {
-  id        String   @id @default(cuid())
-  userId    String   @map("user_id")
-  matchId   String   @map("match_id")
+  id        String    @id @default(cuid())
+  userId    String    @map("user_id")
+  matchId   String    @map("match_id")
   innings   Int
   over      Int
   bucket    String
-  points    Int      @default(0)
-  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  points    Int       @default(0)
+  scoredAt  DateTime? @map("scored_at") @db.Timestamptz(6)
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
 
-  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
-  match     Match    @relation(fields: [matchId], references: [id], onDelete: Cascade)
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  match     Match     @relation(fields: [matchId], references: [id], onDelete: Cascade)
 
   @@unique([userId, matchId, innings, over])
   @@index([matchId, innings, over])
+  @@index([matchId, userId])
+  @@index([matchId, points])
   @@index([userId])
   @@map("predictions")
+}
+
+model OverSettlement {
+  id           String   @id @default(cuid())
+  matchId      String   @map("match_id")
+  innings      Int
+  over         Int
+  totalRuns    Int      @map("total_runs")
+  actualBucket String   @map("actual_bucket")
+  settledAt    DateTime @default(now()) @map("settled_at") @db.Timestamptz(6)
+
+  match        Match    @relation(fields: [matchId], references: [id], onDelete: Cascade)
+
+  @@unique([matchId, innings, over])
+  @@index([matchId, innings])
+  @@map("over_settlements")
 }
 
 model ChatMessage {

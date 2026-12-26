@@ -130,9 +130,15 @@ export function attachWebSocketServer(httpServer: HttpServer): {
 
     try {
       // Step 1 & 2: Register client for live events immediately (before DB queries)
-      // and buffer any live events arriving during match validation / replay.
-      client.unsubscribe = onMatchEvent(matchId, (event: WsBallEvent) => {
+      // and buffer any live ball events arriving during match validation / replay.
+      client.unsubscribe = onMatchEvent(matchId, (event: WsServerMessage) => {
         if (client.ws.readyState !== WebSocket.OPEN) {
+          return;
+        }
+        if (event.type !== 'ball') {
+          if (client.state === 'live') {
+            sendJson(client.ws, event);
+          }
           return;
         }
         if (client.state === 'replaying') {
