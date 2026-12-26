@@ -5,10 +5,11 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
-import { AlertCircle, Loader2, LogIn } from 'lucide-react';
+import { AlertCircle, Eye, EyeOff, Loader2, LogIn } from 'lucide-react';
 import { LoginSchema, type LoginInput } from '@krikbuzz/shared';
 import { useAuth } from '@/context/auth-context';
 import { ApiClientError } from '@/lib/api-client';
+import { useToast } from '@/components/ui/toast';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
@@ -16,8 +17,10 @@ import { Label } from '@/components/ui/label';
 
 export default function LoginPage() {
   const { login } = useAuth();
+  const { toast } = useToast();
   const router = useRouter();
   const [serverError, setServerError] = useState<string | null>(null);
+  const [showPassword, setShowPassword] = useState(false);
 
   const {
     register,
@@ -34,8 +37,13 @@ export default function LoginPage() {
   const onSubmit = async (values: LoginInput) => {
     setServerError(null);
     try {
-      await login(values);
-      router.push('/dashboard');
+      const loggedIn = await login(values);
+      toast({
+        variant: 'success',
+        title: 'Welcome back!',
+        description: `Signed in as ${loggedIn.name}`,
+      });
+      router.push('/matches/demo');
     } catch (error) {
       if (error instanceof ApiClientError) {
         setServerError(error.message);
@@ -81,13 +89,24 @@ export default function LoginPage() {
 
             <div className="space-y-2">
               <Label htmlFor="password">Password</Label>
-              <Input
-                id="password"
-                type="password"
-                placeholder="••••••••"
-                autoComplete="current-password"
-                {...register('password')}
-              />
+              <div className="relative">
+                <Input
+                  id="password"
+                  type={showPassword ? 'text' : 'password'}
+                  placeholder="••••••••"
+                  autoComplete="current-password"
+                  className="pr-10"
+                  {...register('password')}
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowPassword((prev) => !prev)}
+                  aria-label={showPassword ? 'Hide password' : 'Show password'}
+                  className="absolute inset-y-0 right-0 flex items-center px-3 text-muted-foreground hover:text-white"
+                >
+                  {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                </button>
+              </div>
               {errors.password && (
                 <p className="text-xs text-red-400">{errors.password.message}</p>
               )}

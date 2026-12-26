@@ -39,6 +39,7 @@ export interface MatchDTO {
   status: MatchStatus;
   currentInnings: number;
   innings?: InningsDTO[];
+  scorecard?: ScorecardSummary | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -92,6 +93,31 @@ export interface ScorecardSummary {
   legalBalls: number;
   overs: string;
   runRate: number;
+}
+
+export interface BattingScorecardEntry {
+  batsman: string;
+  runs: number;
+  ballsFaced: number;
+  fours: number;
+  sixes: number;
+  strikeRate: number;
+  isOut: boolean;
+}
+
+export interface BowlingScorecardEntry {
+  bowler: string;
+  legalBalls: number;
+  overs: string;
+  runsConceded: number;
+  wickets: number;
+  economy: number;
+}
+
+export interface MatchScorecardResponse {
+  scorecard: ScorecardSummary;
+  batting: BattingScorecardEntry[];
+  bowling: BowlingScorecardEntry[];
 }
 
 export const WsQuerySchema = z.object({

@@ -1,15 +1,9 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
-import type {
-  ChatMessageDTO,
-  CommentaryDTO,
-  LeaderboardEntry,
-  PredictionBucket,
-  ScorecardSummary,
-  WsBallPayload,
-  WsServerMessage,
-} from '@krikbuzz/shared';
+import { useEffect } from 'react';
+import type { WsServerMessage } from '@krikbuzz/shared';
+import { apiClient } from '@/lib/api-client';
+import { useMatchStore } from '@/store/match-store';
 
 function getWsBaseUrl(): string {
   if (process.env.NEXT_PUBLIC_WS_URL) {
@@ -20,108 +14,74 @@ function getWsBaseUrl(): string {
   return stripped.replace(/^http/, 'ws') + '/ws';
 }
 
-export interface OverCompletionInfo {
-  totalRuns: number;
-  actualBucket: PredictionBucket;
-}
-
-export interface MatchStreamState {
-  status: 'connecting' | 'connected' | 'reconnecting';
-  scorecard: ScorecardSummary | null;
-  lastBall: WsBallPayload | null;
-  recentBalls: WsBallPayload[];
-  lastSeq: number;
-  lockedOvers: Set<string>;
-  completedOvers: Record<string, OverCompletionInfo>;
-  leaderboard: LeaderboardEntry[] | null;
-  lastScoredAt: number | null;
-  commentaries: Record<string, CommentaryDTO>;
-  chatMessages: ChatMessageDTO[];
-}
-
-export function useMatchStream(matchId: string): MatchStreamState {
-  const [status, setStatus] = useState<'connecting' | 'connected' | 'reconnecting'>('connecting');
-  const [scorecard, setScorecard] = useState<ScorecardSummary | null>(null);
-  const [lastBall, setLastBall] = useState<WsBallPayload | null>(null);
-  const [recentBalls, setRecentBalls] = useState<WsBallPayload[]>([]);
-  const [lastSeq, setLastSeq] = useState(0);
-  const [lockedOvers, setLockedOvers] = useState<Set<string>>(() => new Set());
-  const [completedOvers, setCompletedOvers] = useState<Record<string, OverCompletionInfo>>({});
-  const [leaderboard, setLeaderboard] = useState<LeaderboardEntry[] | null>(null);
-  const [lastScoredAt, setLastScoredAt] = useState<number | null>(null);
-  const [commentaries, setCommentaries] = useState<Record<string, CommentaryDTO>>({});
-  const [chatMessages, setChatMessages] = useState<ChatMessageDTO[]>([]);
-
-  const lastSeqRef = useRef(0);
+export function useMatchStream(matchId: string): void {
+  const initMatch = useMatchStore((s) => s.initMatch);
+  const setConnectionStatus = useMatchStore((s) => s.setConnectionStatus);
+  const hydrateBalls = useMatchStore((s) => s.hydrateBalls);
+  const hydrateCommentaries = useMatchStore((s) => s.hydrateCommentaries);
+  const hydrateChat = useMatchStore((s) => s.hydrateChat);
+  const applyWsMessage = useMatchStore((s) => s.applyWsMessage);
 
   useEffect(() => {
     let active = true;
     let ws: WebSocket | null = null;
     let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
+    let attempt = 0;
+
+    const initialSince = initMatch(matchId);
+
+    // Hydrate recent balls, commentaries, and chat history on mount
+    void Promise.allSettled([
+      apiClient.getMatchBalls(matchId, Math.max(0, initialSince - 30)).then((res) => {
+        if (active) hydrateBalls(res.balls);
+      }),
+      apiClient.getCommentaries(matchId).then((res) => {
+        if (active) hydrateCommentaries(res.commentaries);
+      }),
+      apiClient.getChatHistory(matchId).then((res) => {
+        if (active) hydrateChat(res.messages);
+      }),
+    ]);
 
     const connect = () => {
       if (!active) return;
-      const wsUrl = `${getWsBaseUrl()}?matchId=${encodeURIComponent(matchId)}&since=${lastSeqRef.current}`;
+      if (typeof navigator !== 'undefined' && !navigator.onLine) {
+        setConnectionStatus('offline');
+        return;
+      }
+
+      const sinceSeq = useMatchStore.getState().lastSeq;
+      const wsUrl = `${getWsBaseUrl()}?matchId=${encodeURIComponent(matchId)}&since=${sinceSeq}`;
+      setConnectionStatus(attempt === 0 ? 'connecting' : 'reconnecting');
+
       ws = new WebSocket(wsUrl);
 
       ws.onopen = () => {
-        if (active) {
-          setStatus('connected');
-        }
+        if (!active) return;
+        attempt = 0;
+        setConnectionStatus('connected');
       };
 
       ws.onmessage = (event) => {
         if (!active) return;
         try {
           const msg = JSON.parse(event.data as string) as WsServerMessage;
-          if (msg.type === 'ball') {
-            if (msg.seq > lastSeqRef.current) {
-              lastSeqRef.current = msg.seq;
-              setLastSeq(msg.seq);
-              setLastBall(msg.ball);
-              setScorecard(msg.scorecard);
-              setRecentBalls((prev) => [msg.ball, ...prev].slice(0, 20));
-            }
-          } else if (msg.type === 'prediction_locked') {
-            const key = `${msg.innings}-${msg.over}`;
-            setLockedOvers((prev) => {
-              if (prev.has(key)) return prev;
-              const next = new Set(prev);
-              next.add(key);
-              return next;
-            });
-          } else if (msg.type === 'over_completed') {
-            const key = `${msg.innings}-${msg.over}`;
-            setCompletedOvers((prev) => ({
-              ...prev,
-              [key]: { totalRuns: msg.totalRuns, actualBucket: msg.actualBucket },
-            }));
-          } else if (msg.type === 'prediction_scored') {
-            setLastScoredAt(Date.now());
-          } else if (msg.type === 'leaderboard_updated') {
-            setLeaderboard(msg.leaderboard);
-          } else if (msg.type === 'commentary_updated') {
-            setCommentaries((prev) => ({
-              ...prev,
-              [msg.commentary.ballId]: msg.commentary,
-            }));
-          } else if (msg.type === 'chat_message') {
-            setChatMessages((prev) => {
-              if (prev.some((m) => m.id === msg.message.id)) {
-                return prev;
-              }
-              return [...prev, msg.message].slice(-100);
-            });
-          }
+          applyWsMessage(msg);
         } catch {
-          // Ignore malformed server message
+          // Ignore malformed server payload
         }
       };
 
       ws.onclose = () => {
         if (!active) return;
-        setStatus('reconnecting');
-        reconnectTimer = setTimeout(connect, 2000);
+        if (typeof navigator !== 'undefined' && !navigator.onLine) {
+          setConnectionStatus('offline');
+          return;
+        }
+        setConnectionStatus('reconnecting');
+        const delayMs = Math.min(1000 * Math.pow(1.5, attempt), 8000);
+        attempt += 1;
+        reconnectTimer = setTimeout(connect, delayMs);
       };
 
       ws.onerror = () => {
@@ -129,28 +89,40 @@ export function useMatchStream(matchId: string): MatchStreamState {
       };
     };
 
+    const handleOnline = () => {
+      if (!active) return;
+      attempt = 0;
+      if (reconnectTimer) clearTimeout(reconnectTimer);
+      connect();
+    };
+
+    const handleOffline = () => {
+      if (!active) return;
+      setConnectionStatus('offline');
+      ws?.close();
+    };
+
+    window.addEventListener('online', handleOnline);
+    window.addEventListener('offline', handleOffline);
+
     connect();
 
     return () => {
       active = false;
+      window.removeEventListener('online', handleOnline);
+      window.removeEventListener('offline', handleOffline);
       if (reconnectTimer) {
         clearTimeout(reconnectTimer);
       }
       ws?.close();
     };
-  }, [matchId]);
-
-  return {
-    status,
-    scorecard,
-    lastBall,
-    recentBalls,
-    lastSeq,
-    lockedOvers,
-    completedOvers,
-    leaderboard,
-    lastScoredAt,
-    commentaries,
-    chatMessages,
-  };
+  }, [
+    matchId,
+    initMatch,
+    setConnectionStatus,
+    hydrateBalls,
+    hydrateCommentaries,
+    hydrateChat,
+    applyWsMessage,
+  ]);
 }

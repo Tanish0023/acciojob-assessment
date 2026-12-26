@@ -12,6 +12,45 @@ declare global {
   }
 }
 
+export const AUTH_COOKIE_NAME = 'krikbuzz_token';
+
+function extractCookieToken(cookieHeader: string | undefined): string | null {
+  if (!cookieHeader) {
+    return null;
+  }
+  const pairs = cookieHeader.split(';');
+  for (const pair of pairs) {
+    const eqIndex = pair.indexOf('=');
+    if (eqIndex === -1) continue;
+    const key = pair.slice(0, eqIndex).trim();
+    if (key === AUTH_COOKIE_NAME) {
+      return decodeURIComponent(pair.slice(eqIndex + 1).trim());
+    }
+  }
+  return null;
+}
+
+export function setAuthCookie(res: Response, token: string): void {
+  const env = getEnv();
+  res.cookie(AUTH_COOKIE_NAME, token, {
+    httpOnly: true,
+    secure: env.NODE_ENV === 'production',
+    sameSite: 'lax',
+    path: '/',
+    maxAge: 7 * 24 * 60 * 60 * 1000,
+  });
+}
+
+export function clearAuthCookie(res: Response): void {
+  const env = getEnv();
+  res.clearCookie(AUTH_COOKIE_NAME, {
+    httpOnly: true,
+    secure: env.NODE_ENV === 'production',
+    sameSite: 'lax',
+    path: '/',
+  });
+}
+
 export function signAuthToken(payload: Omit<JwtPayload, 'iat' | 'exp'>): string {
   const env = getEnv();
   return jwt.sign(payload, env.JWT_SECRET, {
@@ -21,14 +60,16 @@ export function signAuthToken(payload: Omit<JwtPayload, 'iat' | 'exp'>): string 
 
 export function requireAuth(req: Request, _res: Response, next: NextFunction): void {
   const authHeader = req.headers.authorization;
-  if (!authHeader || !authHeader.startsWith('Bearer ')) {
-    next(new UnauthorizedError('Missing or invalid Authorization header'));
-    return;
+  let token: string | null = null;
+
+  if (authHeader && authHeader.startsWith('Bearer ')) {
+    token = authHeader.slice('Bearer '.length).trim();
+  } else {
+    token = extractCookieToken(req.headers.cookie);
   }
 
-  const token = authHeader.slice('Bearer '.length).trim();
   if (!token) {
-    next(new UnauthorizedError('Missing authentication token'));
+    next(new UnauthorizedError('Missing or invalid authentication token'));
     return;
   }
 

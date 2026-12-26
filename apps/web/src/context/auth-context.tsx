@@ -4,8 +4,6 @@ import React, { createContext, useCallback, useContext, useEffect, useMemo, useS
 import type { LoginInput, SignupInput, UserPublic } from '@krikbuzz/shared';
 import { apiClient } from '@/lib/api-client';
 
-const TOKEN_STORAGE_KEY = 'krikbuzz_auth_token';
-
 interface AuthContextValue {
   user: UserPublic | null;
   token: string | null;
@@ -13,7 +11,7 @@ interface AuthContextValue {
   isAuthenticated: boolean;
   login: (input: LoginInput) => Promise<UserPublic>;
   signup: (input: SignupInput) => Promise<UserPublic>;
-  logout: () => void;
+  logout: () => Promise<void>;
 }
 
 const AuthContext = createContext<AuthContextValue | undefined>(undefined);
@@ -28,18 +26,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
     async function hydrateSession() {
       try {
-        const storedToken = window.localStorage.getItem(TOKEN_STORAGE_KEY);
-        if (!storedToken) {
-          return;
-        }
-
-        const { user: currentUser } = await apiClient.me(storedToken);
+        // Session is hydrated via HttpOnly cookie automatically
+        const { user: currentUser } = await apiClient.me();
         if (!cancelled) {
-          setToken(storedToken);
           setUser(currentUser);
         }
       } catch {
-        window.localStorage.removeItem(TOKEN_STORAGE_KEY);
         if (!cancelled) {
           setToken(null);
           setUser(null);
@@ -60,7 +52,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const login = useCallback(async (input: LoginInput): Promise<UserPublic> => {
     const result = await apiClient.login(input);
-    window.localStorage.setItem(TOKEN_STORAGE_KEY, result.token);
     setToken(result.token);
     setUser(result.user);
     return result.user;
@@ -68,16 +59,20 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const signup = useCallback(async (input: SignupInput): Promise<UserPublic> => {
     const result = await apiClient.signup(input);
-    window.localStorage.setItem(TOKEN_STORAGE_KEY, result.token);
     setToken(result.token);
     setUser(result.user);
     return result.user;
   }, []);
 
-  const logout = useCallback(() => {
-    window.localStorage.removeItem(TOKEN_STORAGE_KEY);
-    setToken(null);
-    setUser(null);
+  const logout = useCallback(async () => {
+    try {
+      await apiClient.logout();
+    } catch {
+      // Clear client state even if network fails
+    } finally {
+      setToken(null);
+      setUser(null);
+    }
   }, []);
 
   const value = useMemo<AuthContextValue>(
@@ -85,7 +80,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       user,
       token,
       isLoading,
-      isAuthenticated: Boolean(user && token),
+      isAuthenticated: Boolean(user),
       login,
       signup,
       logout,

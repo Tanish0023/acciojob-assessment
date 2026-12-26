@@ -5,7 +5,13 @@ import { LoginSchema, SignupSchema, type AuthResponse, type UserPublic } from '@
 import { prisma } from '../lib/prisma';
 import { ConflictError, UnauthorizedError } from '../lib/errors';
 import { validate } from '../middleware/validate';
-import { requireAuth, requireRole, signAuthToken } from '../middleware/auth';
+import {
+  clearAuthCookie,
+  requireAuth,
+  requireRole,
+  setAuthCookie,
+  signAuthToken,
+} from '../middleware/auth';
 
 export const authRouter = Router();
 
@@ -70,6 +76,7 @@ authRouter.post('/signup', validate({ body: SignupSchema }), async (req, res, ne
       user: toPublicUser(createdUser),
     };
 
+    setAuthCookie(res, token);
     res.status(201).json(response);
   } catch (error) {
     next(error);
@@ -114,10 +121,16 @@ authRouter.post('/login', validate({ body: LoginSchema }), async (req, res, next
       user: toPublicUser(user),
     };
 
+    setAuthCookie(res, token);
     res.status(200).json(response);
   } catch (error) {
     next(error);
   }
+});
+
+authRouter.post('/logout', (_req, res) => {
+  clearAuthCookie(res);
+  res.status(200).json({ success: true });
 });
 
 authRouter.get('/me', requireAuth, async (req, res, next) => {

@@ -29,6 +29,7 @@ import {
 } from '../services/predictions';
 import { askMatchService } from '../modules/ai/ask-match.service';
 import { getChatHistory, postChatMessage } from '../services/chat.service';
+import { getMatchScorecard } from '../services/scoring';
 
 export const matchesRouter = Router();
 
@@ -43,26 +44,44 @@ matchesRouter.get('/', async (_req, res, next) => {
       orderBy: { createdAt: 'asc' },
     });
 
+    const enrichedMatches = await Promise.all(
+      matches.map(async (m) => {
+        const { scorecard } = await getMatchScorecard(m.id);
+        return {
+          id: m.id,
+          name: m.name,
+          status: m.status,
+          currentInnings: m.currentInnings,
+          innings: m.innings.map((inn) => ({
+            id: inn.id,
+            matchId: inn.matchId,
+            inningsNumber: inn.inningsNumber,
+            battingTeam: inn.battingTeam,
+            bowlingTeam: inn.bowlingTeam,
+            createdAt: inn.createdAt.toISOString(),
+          })),
+          scorecard,
+          createdAt: m.createdAt.toISOString(),
+          updatedAt: m.updatedAt.toISOString(),
+        };
+      }),
+    );
+
     const response: MatchesResponse = {
-      matches: matches.map((m) => ({
-        id: m.id,
-        name: m.name,
-        status: m.status,
-        currentInnings: m.currentInnings,
-        innings: m.innings.map((inn) => ({
-          id: inn.id,
-          matchId: inn.matchId,
-          inningsNumber: inn.inningsNumber,
-          battingTeam: inn.battingTeam,
-          bowlingTeam: inn.bowlingTeam,
-          createdAt: inn.createdAt.toISOString(),
-        })),
-        createdAt: m.createdAt.toISOString(),
-        updatedAt: m.updatedAt.toISOString(),
-      })),
+      matches: enrichedMatches,
     };
 
     res.status(200).json(response);
+  } catch (error) {
+    next(error);
+  }
+});
+
+matchesRouter.get('/:id/scorecard', async (req, res, next) => {
+  try {
+    const matchId = String(req.params.id);
+    const scorecard = await getMatchScorecard(matchId);
+    res.status(200).json(scorecard);
   } catch (error) {
     next(error);
   }

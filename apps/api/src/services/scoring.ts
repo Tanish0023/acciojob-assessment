@@ -1,6 +1,9 @@
 import {
   RecordBallSchema,
+  type BattingScorecardEntry,
+  type BowlingScorecardEntry,
   type ExtrasType,
+  type MatchScorecardResponse,
   type RecordBallInput,
   type ScorecardSummary,
   type WsBallEvent,
@@ -349,4 +352,142 @@ export async function recordBall(
     event: result.event,
     scorecard: result.scorecard,
   };
+}
+
+/**
+ * Computes full innings, batting, and bowling scorecards from persisted Ball records.
+ */
+export async function getMatchScorecard(matchId: string): Promise<MatchScorecardResponse> {
+  const match = await prisma.match.findUnique({
+    where: { id: matchId },
+    include: { innings: true },
+  });
+
+  if (!match) {
+    throw new NotFoundError(`Match '${matchId}' not found`);
+  }
+
+  const activeInnings =
+    match.innings.find((inn) => inn.inningsNumber === match.currentInnings) ?? match.innings[0];
+
+  if (!activeInnings) {
+    return {
+      scorecard: {
+        matchId,
+        innings: match.currentInnings,
+        battingTeam: 'TBD',
+        bowlingTeam: 'TBD',
+        totalRuns: 0,
+        wickets: 0,
+        legalBalls: 0,
+        overs: '0.0',
+        runRate: 0,
+      },
+      batting: [],
+      bowling: [],
+    };
+  }
+
+  const balls = await prisma.ball.findMany({
+    where: { matchId, inningsId: activeInnings.id },
+    orderBy: { seq: 'asc' },
+  });
+
+  const scorecard = computeScorecardFromBalls(
+    {
+      matchId,
+      inningsNumber: activeInnings.inningsNumber,
+      battingTeam: activeInnings.battingTeam,
+      bowlingTeam: activeInnings.bowlingTeam,
+    },
+    balls,
+  );
+
+  const battingMap = new Map<
+    string,
+    { runs: number; ballsFaced: number; fours: number; sixes: number; isOut: boolean }
+  >();
+  const bowlingMap = new Map<
+    string,
+    { legalBalls: number; runsConceded: number; wickets: number }
+  >();
+
+  for (const b of balls) {
+    // Batting stats: wides do not count as balls faced
+    const bat = battingMap.get(b.batsman) ?? {
+      runs: 0,
+      ballsFaced: 0,
+      fours: 0,
+      sixes: 0,
+      isOut: false,
+    };
+    bat.runs += b.runs;
+    if (b.extrasType !== 'WIDE') {
+      bat.ballsFaced += 1;
+    }
+    if (b.runs === 4) bat.fours += 1;
+    if (b.runs === 6) bat.sixes += 1;
+    if (b.isWicket && (!b.dismissedPlayer || b.dismissedPlayer === b.batsman)) {
+      bat.isOut = true;
+    }
+    battingMap.set(b.batsman, bat);
+
+    if (b.isWicket && b.dismissedPlayer && b.dismissedPlayer !== b.batsman) {
+      const dismissed = battingMap.get(b.dismissedPlayer) ?? {
+        runs: 0,
+        ballsFaced: 0,
+        fours: 0,
+        sixes: 0,
+        isOut: true,
+      };
+      dismissed.isOut = true;
+      battingMap.set(b.dismissedPlayer, dismissed);
+    }
+
+    // Bowling stats: byes and leg-byes are not conceded by the bowler
+    const bowl = bowlingMap.get(b.bowler) ?? {
+      legalBalls: 0,
+      runsConceded: 0,
+      wickets: 0,
+    };
+    if (b.isLegal) {
+      bowl.legalBalls += 1;
+    }
+    if (b.extrasType !== 'BYE' && b.extrasType !== 'LEG_BYE') {
+      bowl.runsConceded += b.totalRuns;
+    }
+    if (b.isWicket && b.wicketType !== 'RUN_OUT') {
+      bowl.wickets += 1;
+    }
+    bowlingMap.set(b.bowler, bowl);
+  }
+
+  const batting: BattingScorecardEntry[] = Array.from(battingMap.entries()).map(
+    ([batsman, stats]) => ({
+      batsman,
+      runs: stats.runs,
+      ballsFaced: stats.ballsFaced,
+      fours: stats.fours,
+      sixes: stats.sixes,
+      strikeRate:
+        stats.ballsFaced > 0 ? Number(((stats.runs / stats.ballsFaced) * 100).toFixed(2)) : 0,
+      isOut: stats.isOut,
+    }),
+  );
+
+  const bowling: BowlingScorecardEntry[] = Array.from(bowlingMap.entries()).map(
+    ([bowler, stats]) => ({
+      bowler,
+      legalBalls: stats.legalBalls,
+      overs: formatOvers(stats.legalBalls),
+      runsConceded: stats.runsConceded,
+      wickets: stats.wickets,
+      economy:
+        stats.legalBalls > 0
+          ? Number(((stats.runsConceded / stats.legalBalls) * 6).toFixed(2))
+          : 0,
+    }),
+  );
+
+  return { scorecard, batting, bowling };
 }

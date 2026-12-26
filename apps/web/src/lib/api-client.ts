@@ -10,6 +10,7 @@ import type {
   HealthResponse,
   LeaderboardResponse,
   LoginInput,
+  MatchScorecardResponse,
   MatchesResponse,
   MyPredictionsResponse,
   PostChatResponse,
@@ -50,6 +51,7 @@ async function request<T>(path: string, options: RequestOptions = {}): Promise<T
 
   const response = await fetch(`${API_BASE_URL}${path}`, {
     ...rest,
+    credentials: 'include',
     headers: requestHeaders,
   });
 
@@ -84,7 +86,12 @@ export const apiClient = {
       body: JSON.stringify(data),
     }),
 
-  me: (token: string) =>
+  logout: () =>
+    request<{ success: boolean }>('/auth/logout', {
+      method: 'POST',
+    }),
+
+  me: (token?: string | null) =>
     request<{ user: UserPublic }>('/auth/me', {
       method: 'GET',
       token,
@@ -92,17 +99,20 @@ export const apiClient = {
 
   getMatches: () => request<MatchesResponse>('/matches'),
 
+  getMatchScorecard: (matchId: string) =>
+    request<MatchScorecardResponse>(`/matches/${encodeURIComponent(matchId)}/scorecard`),
+
   getMatchBalls: (matchId: string, since = 0) =>
     request<BallsResponse>(`/matches/${encodeURIComponent(matchId)}/balls?since=${since}`),
 
-  submitPrediction: (matchId: string, token: string, data: CreatePredictionInput) =>
+  submitPrediction: (matchId: string, token: string | null | undefined, data: CreatePredictionInput) =>
     request<CreatePredictionResponse>(`/matches/${encodeURIComponent(matchId)}/predictions`, {
       method: 'POST',
       token,
       body: JSON.stringify(data),
     }),
 
-  getMyPredictions: (matchId: string, token: string) =>
+  getMyPredictions: (matchId: string, token?: string | null) =>
     request<MyPredictionsResponse>(`/matches/${encodeURIComponent(matchId)}/predictions/me`, {
       method: 'GET',
       token,
@@ -125,7 +135,7 @@ export const apiClient = {
   getChatHistory: (matchId: string) =>
     request<ChatHistoryResponse>(`/matches/${encodeURIComponent(matchId)}/chat`),
 
-  postChatMessage: (matchId: string, token: string, text: string) =>
+  postChatMessage: (matchId: string, token: string | null | undefined, text: string) =>
     request<PostChatResponse>(`/matches/${encodeURIComponent(matchId)}/chat`, {
       method: 'POST',
       token,
