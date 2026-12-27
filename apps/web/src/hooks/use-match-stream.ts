@@ -32,25 +32,60 @@ export function useMatchStream(matchId: string): void {
     let active = true;
     let ws: WebSocket | null = null;
     let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
+    let pollTimer: ReturnType<typeof setInterval> | null = null;
     let attempt = 0;
+    let hasEverConnected = false;
+    let pollingMode = false;
 
     const initialSince = initMatch(matchId);
 
+    const hydrateSnapshot = async (sinceSeq: number) => {
+      const results = await Promise.allSettled([
+        apiClient.getMatchBalls(matchId, Math.max(0, sinceSeq - 30)).then((res) => {
+          if (active) hydrateBalls(res.balls);
+        }),
+        apiClient.getCommentaries(matchId).then((res) => {
+          if (active) hydrateCommentaries(res.commentaries);
+        }),
+        apiClient.getChatHistory(matchId).then((res) => {
+          if (active) hydrateChat(res.messages);
+        }),
+      ]);
+      return results.some((r) => r.status === 'fulfilled');
+    };
+
+    const stopPolling = () => {
+      if (pollTimer) {
+        clearInterval(pollTimer);
+        pollTimer = null;
+      }
+    };
+
+    const startPolling = () => {
+      if (!active || pollTimer) return;
+      pollingMode = true;
+      setConnectionStatus('connected');
+
+      pollTimer = setInterval(() => {
+        if (!active) return;
+        if (typeof navigator !== 'undefined' && !navigator.onLine) {
+          setConnectionStatus('offline');
+          return;
+        }
+        const sinceSeq = useMatchStore.getState().lastSeq;
+        void hydrateSnapshot(sinceSeq).then((ok) => {
+          if (active && ok) {
+            setConnectionStatus('connected');
+          }
+        });
+      }, 4000);
+    };
+
     // Hydrate recent balls, commentaries, and chat history on mount
-    void Promise.allSettled([
-      apiClient.getMatchBalls(matchId, Math.max(0, initialSince - 30)).then((res) => {
-        if (active) hydrateBalls(res.balls);
-      }),
-      apiClient.getCommentaries(matchId).then((res) => {
-        if (active) hydrateCommentaries(res.commentaries);
-      }),
-      apiClient.getChatHistory(matchId).then((res) => {
-        if (active) hydrateChat(res.messages);
-      }),
-    ]);
+    void hydrateSnapshot(initialSince);
 
     const connect = () => {
-      if (!active) return;
+      if (!active || pollingMode) return;
       if (typeof navigator !== 'undefined' && !navigator.onLine) {
         setConnectionStatus('offline');
         return;
@@ -64,7 +99,9 @@ export function useMatchStream(matchId: string): void {
 
       ws.onopen = () => {
         if (!active) return;
+        hasEverConnected = true;
         attempt = 0;
+        stopPolling();
         setConnectionStatus('connected');
       };
 
@@ -84,6 +121,12 @@ export function useMatchStream(matchId: string): void {
           setConnectionStatus('offline');
           return;
         }
+        // If WebSocket never succeeded after 2 attempts (e.g. serverless host like Vercel),
+        // fall back to HTTP polling instead of spamming failed WS connections.
+        if (!hasEverConnected && attempt >= 1) {
+          startPolling();
+          return;
+        }
         setConnectionStatus('reconnecting');
         const delayMs = Math.min(1000 * Math.pow(1.5, attempt), 8000);
         attempt += 1;
@@ -97,6 +140,11 @@ export function useMatchStream(matchId: string): void {
 
     const handleOnline = () => {
       if (!active) return;
+      if (pollingMode) {
+        setConnectionStatus('connected');
+        void hydrateSnapshot(useMatchStore.getState().lastSeq);
+        return;
+      }
       attempt = 0;
       if (reconnectTimer) clearTimeout(reconnectTimer);
       connect();
@@ -120,6 +168,7 @@ export function useMatchStream(matchId: string): void {
       if (reconnectTimer) {
         clearTimeout(reconnectTimer);
       }
+      stopPolling();
       ws?.close();
     };
   }, [
