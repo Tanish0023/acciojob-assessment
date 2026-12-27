@@ -55,6 +55,7 @@ interface MatchState {
 interface MatchActions {
   initMatch: (matchId: string) => number;
   setConnectionStatus: (status: WsConnectionStatus) => void;
+  hydrateScorecard: (scorecard: ScorecardSummary) => void;
   hydrateBalls: (balls: BallDTO[]) => void;
   hydrateCommentaries: (items: CommentaryDTO[]) => void;
   hydrateChat: (messages: ChatMessageDTO[]) => void;
@@ -97,6 +98,8 @@ export const useMatchStore = create<MatchState & MatchActions>((set, get) => ({
   },
 
   setConnectionStatus: (connectionStatus) => set({ connectionStatus }),
+
+  hydrateScorecard: (scorecard) => set({ scorecard }),
 
   hydrateBalls: (incoming) =>
     set((state) => {

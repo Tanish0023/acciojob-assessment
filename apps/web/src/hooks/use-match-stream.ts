@@ -23,6 +23,7 @@ function getWsBaseUrl(): string {
 export function useMatchStream(matchId: string): void {
   const initMatch = useMatchStore((s) => s.initMatch);
   const setConnectionStatus = useMatchStore((s) => s.setConnectionStatus);
+  const hydrateScorecard = useMatchStore((s) => s.hydrateScorecard);
   const hydrateBalls = useMatchStore((s) => s.hydrateBalls);
   const hydrateCommentaries = useMatchStore((s) => s.hydrateCommentaries);
   const hydrateChat = useMatchStore((s) => s.hydrateChat);
@@ -41,6 +42,9 @@ export function useMatchStream(matchId: string): void {
 
     const hydrateSnapshot = async (sinceSeq: number) => {
       const results = await Promise.allSettled([
+        apiClient.getMatchScorecard(matchId).then((res) => {
+          if (active) hydrateScorecard(res.scorecard);
+        }),
         apiClient.getMatchBalls(matchId, Math.max(0, sinceSeq - 30)).then((res) => {
           if (active) hydrateBalls(res.balls);
         }),
@@ -175,6 +179,7 @@ export function useMatchStream(matchId: string): void {
     matchId,
     initMatch,
     setConnectionStatus,
+    hydrateScorecard,
     hydrateBalls,
     hydrateCommentaries,
     hydrateChat,
